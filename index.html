@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>히라가나 100% 실시간 배틀</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&family=Kosugi+Maru&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Noto Sans KR', sans-serif; background-color: #f8fafc; overflow: hidden; height: 100vh; -webkit-user-select: none; user-select: none; }
+        .japanese { font-family: 'Kosugi Maru', sans-serif; }
+        .timer-bar { transition: width 1s linear; }
+        .option-btn { transition: all 0.2s; }
+        .option-btn:not(:disabled):active { transform: scale(0.95); }
+        .option-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .animate-shake { animation: shake 0.3s ease-in-out; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+        .player-card { transition: all 0.3s ease; }
+        .player-answered { border-color: #10b981 !important; background-color: #f0fdf4 !important; }
+    </style>
+</head>
+<body class="flex flex-col items-center">
+
+    <div id="app" class="w-full max-w-md h-screen bg-white shadow-2xl relative overflow-hidden flex flex-col">
+        
+        <!-- Entrance & Lobby Screen -->
+        <div id="lobby-screen" class="absolute inset-0 z-50 bg-white p-6 flex flex-col items-center justify-center">
+            <h1 class="text-3xl font-black text-blue-600 mb-2 text-center">히라가나 배틀</h1>
+            <p class="text-gray-400 mb-8 font-bold text-center text-sm italic">ひらがな 100% リアルタイム バトル</p>
+            
+            <div id="join-form" class="w-full space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-gray-400 mb-1 ml-1">내 닉네임</label>
+                    <input type="text" id="nickname-input" placeholder="이름을 입력하세요" maxlength="6"
+                           class="w-full p-4 bg-gray-50 border-2 border-gray-100 rounded-2xl font-bold focus:border-blue-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-400 mb-1 ml-1">참가 코드 (4자리)</label>
+                    <input type="number" id="room-input" placeholder="0000"
+                           class="w-full p-4 bg-gray-50 border-2 border-gray-100 rounded-2xl font-bold text-center text-2xl tracking-[1em] focus:border-blue-500 outline-none">
+                </div>
+                <button onclick="joinGame()" id="join-btn" class="w-full bg-blue-600 text-white font-black py-4 rounded-2xl text-xl shadow-[0_5px_0_rgb(37,99,235)] active:translate-y-1 active:shadow-none transition-all">
+                    방 입장하기
+                </button>
+            </div>
+
+            <div id="waiting-area" class="hidden w-full text-center">
+                <div class="bg-blue-50 p-4 rounded-2xl mb-6">
+                    <p class="text-blue-600 font-bold">방 번호: <span id="display-room-id" class="text-2xl">----</span></p>
+                    <p class="text-xs text-blue-400">친구들에게 코드를 알려주세요!</p>
+                </div>
+                <div class="mb-6">
+                    <p class="font-bold text-gray-500 mb-2">참가자 목록 (<span id="player-count">0</span>/4)</p>
+                    <div id="waiting-players" class="flex flex-wrap justify-center gap-2"></div>
+                </div>
+                <button onclick="requestStart()" id="start-btn" class="w-full bg-green-500 text-white font-black py-4 rounded-2xl text-xl shadow-[0_5px_0_rgb(34,197,94)] active:translate-y-1 active:shadow-none hidden">
+                    게임 시작!
+                </button>
+                <p id="wait-msg" class="text-gray-400 font-medium">방장이 시작하기를 기다리고 있습니다...</p>
+            </div>
+        </div>
+
+        <!-- Game Screen -->
+        <div id="game-screen" class="hidden flex-1 flex flex-col p-4 relative">
+            <div class="flex justify-between items-center mb-4">
+                <div class="text-blue-700 font-black text-xl"><span id="current-stage-display">1/30</span></div>
+                <div class="w-32 h-3 bg-gray-200 rounded-full overflow-hidden">
+                    <div id="timer-fill" class="timer-bar h-full bg-red-500 w-full"></div>
+                </div>
+            </div>
+
+            <div class="flex-1 flex flex-col items-center justify-center text-center">
+                <div id="question-text" class="text-gray-400 font-bold mb-1 text-sm">Question</div>
+                <div id="word-display" class="japanese text-6xl font-black text-gray-800 mb-6 tracking-tighter"></div>
+                <div id="options-grid" class="grid grid-cols-2 gap-3 w-full"></div>
+            </div>
+
+            <!-- Real-time Battle Status -->
+            <div id="battle-status" class="grid grid-cols-4 gap-2 pt-4 border-t-2 border-dashed border-gray-100"></div>
+        </div>
+
+        <!-- Result Screen -->
+        <div id="result-screen" class="hidden absolute inset-0 z-[60] bg-white flex flex-col items-center justify-center p-8">
+            <h2 class="text-4xl font-black text-blue-600 mb-8 uppercase italic">Ranking</h2>
+            <div id="ranking-list" class="w-full space-y-3 mb-8"></div>
+            <button onclick="location.reload()" class="bg-gray-800 text-white px-10 py-4 rounded-2xl font-black text-xl">다시 하기</button>
+        </div>
+
+        <!-- Notification Message Overlay -->
+        <div id="msg-overlay" class="hidden absolute inset-0 z-[100] bg-black/60 flex items-center justify-center p-6 text-center">
+            <div class="bg-white p-6 rounded-3xl shadow-xl w-full">
+                <p id="overlay-text" class="text-xl font-bold text-gray-800"></p>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+        import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'hira-100-percent-battle';
+
+        const OPT_K = "[k] [ㄱ]";
+        const OPT_S = "[s] [ㅅ]";
+        const OPT_T = "[t] [ㄷ]";
+        const OPT_P = "[p] [ㅂ]";
+
+        // Updated stage data with the requested question modifications
+        const stages = [
+            { q: "장음이 있는가?", word: "おねえさん", answer: "있음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "せんせい", answer: "4박", options: ["3박", "4박"] },
+            { q: "촉음(そくおん) 발음은?", word: "ざっし", answer: OPT_S, options: [OPT_K, OPT_S] },
+            { q: "박자(はく)는 몇 박?", word: "にっき", answer: "3박", options: ["3박", "4박"] },
+            { q: "장음이 있는가?", word: "びょういん", answer: "있음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "じしょ", answer: "2박", options: ["2박", "3박"] },
+            { q: "장음이 있는가?", word: "がっこう", answer: "있음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "おとうさん", answer: "5박", options: ["4박", "5박"] },
+            { q: "촉음(そくおん) 발음은?", word: "きって", answer: OPT_T, options: [OPT_K, OPT_T] },
+            { q: "박자(はく)는 몇 박?", word: "おちゃ", answer: "2박", options: ["2박", "3박"] },
+            { q: "장음이 있는가?", word: "おにいさん", answer: "있음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "きょうしつ", answer: "4박", options: ["3박", "4박"] },
+            { q: "장음이 있는가?", word: "しゃしん", answer: "없음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "こうえん", answer: "4박", options: ["3박", "4박"] },
+            { q: "촉음(そくおん) 발음은?", word: "こっぷ", answer: OPT_P, options: [OPT_K, OPT_P] },
+            { q: "장음이 있는가?", word: "ひこうき", answer: "있음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "りょう리", answer: "3박", options: ["3박", "4박"] },
+            { q: "장음이 있는가?", word: "おちゃ", answer: "없음", options: ["있음", "없음"] },
+            { q: "촉음(そくおん) 발음은?", word: "きっぷ", answer: OPT_P, options: [OPT_T, OPT_P] },
+            { q: "박자(はく)는 몇 박?", word: "せんぷうき", answer: "5박", options: ["5박", "6박"] },
+            { q: "장음이 있는가?", word: "おばあさん", answer: "있음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "としょかん", answer: "4박", options: ["4박", "5박"] },
+            { q: "촉음(そくおん) 발음은?", word: "せっけん", answer: OPT_K, options: [OPT_K, OPT_S] },
+            { q: "장음이 있는가?", word: "くうき", answer: "있음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "にんぎょう", answer: "4박", options: ["4박", "5박"] },
+            { q: "박자(はく)는 몇 박?", word: "じどうしゃ", answer: "4박", options: ["4박", "5박"] },
+            { q: "촉음(そくおん) 발음은?", word: "けっこん", answer: OPT_K, options: [OPT_K, OPT_T] },
+            { q: "장음이 있는가?", word: "ゆき", answer: "없음", options: ["있음", "없음"] },
+            { q: "박자(はく)는 몇 박?", word: "べんきょう", answer: "4박", options: ["4박", "5박"] },
+            { q: "장음이 있는가?", word: "おんがく", answer: "없음", options: ["있음", "없음"] }
+        ];
+
+        let user = null;
+        let myName = "";
+        let roomId = "";
+        let isHost = false;
+        let gameData = null;
+        let unsubscribeRoom = null;
+        let hasAnswered = false;
+
+        const initAuth = async () => {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+                await signInAnonymously(auth);
+            }
+        };
+        onAuthStateChanged(auth, u => user = u);
+        initAuth();
+
+        window.joinGame = async () => {
+            if (!user) { showMsg("인증 중..."); return; }
+            const nick = document.getElementById('nickname-input').value.trim();
+            const roomCode = document.getElementById('room-input').value.trim();
+            if (!nick || roomCode.length !== 4) { showMsg("이름과 코드를 확인하세요!"); return; }
+
+            myName = nick;
+            roomId = roomCode;
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+            
+            try {
+                const roomSnap = await getDoc(roomRef);
+                if (!roomSnap.exists()) {
+                    isHost = true;
+                    await setDoc(roomRef, {
+                        hostId: user.uid,
+                        status: 'waiting',
+                        stage: 0,
+                        players: [{ id: user.uid, name: myName, score: 0 }],
+                        stageWinner: null,
+                        lastUpdate: Date.now()
+                    });
+                } else {
+                    const data = roomSnap.data();
+                    if (data.status !== 'waiting') { showMsg("이미 시작된 방입니다."); return; }
+                    if (data.players.length >= 4) { showMsg("방이 가득 찼습니다."); return; }
+                    await updateDoc(roomRef, { players: arrayUnion({ id: user.uid, name: myName, score: 0 }) });
+                }
+                document.getElementById('join-form').classList.add('hidden');
+                document.getElementById('waiting-area').classList.remove('hidden');
+                document.getElementById('display-room-id').innerText = roomId;
+                listenRoom();
+            } catch (e) { showMsg("입장 오류"); }
+        };
+
+        function listenRoom() {
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+            unsubscribeRoom = onSnapshot(roomRef, (docSnap) => {
+                if (!docSnap.exists()) return;
+                gameData = docSnap.data();
+                if (gameData.status === 'waiting') updateWaitingUI();
+                else if (gameData.status === 'playing') renderGameUI();
+                else if (gameData.status === 'finished') showFinalResult();
+            });
+        }
+
+        function updateWaitingUI() {
+            const container = document.getElementById('waiting-players');
+            container.innerHTML = "";
+            document.getElementById('player-count').innerText = gameData.players.length;
+            gameData.players.forEach(p => {
+                const pTag = document.createElement('div');
+                pTag.className = "px-3 py-1 bg-white border-2 border-blue-100 rounded-full text-sm font-bold text-blue-600";
+                pTag.innerText = p.name + (p.id === gameData.hostId ? " 👑" : "");
+                container.appendChild(pTag);
+            });
+            if (isHost) document.getElementById('start-btn').classList.remove('hidden');
+        }
+
+        window.requestStart = async () => {
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+            await updateDoc(roomRef, { status: 'playing', stage: 0, stageWinner: null });
+        };
+
+        let lastRenderedStage = -1;
+        function renderGameUI() {
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            
+            if (lastRenderedStage !== gameData.stage) {
+                lastRenderedStage = gameData.stage;
+                const stage = stages[gameData.stage];
+                hasAnswered = false;
+
+                document.getElementById('current-stage-display').innerText = `${gameData.stage + 1}/30`;
+                document.getElementById('question-text').innerText = stage.q;
+                document.getElementById('word-display').innerText = stage.word;
+                
+                const grid = document.getElementById('options-grid');
+                grid.innerHTML = "";
+                stage.options.forEach(opt => {
+                    const btn = document.createElement('button');
+                    btn.className = "option-btn bg-white border-4 border-gray-100 py-4 rounded-2xl text-xl font-black text-gray-700 shadow-sm flex flex-col items-center justify-center leading-tight";
+                    btn.innerText = opt;
+                    btn.onclick = () => handleAnswer(opt, btn);
+                    grid.appendChild(btn);
+                });
+                startTimer();
+            }
+            updateBattleStatus();
+        }
+
+        let timerInt = null;
+        function startTimer() {
+            let t = 10;
+            const fill = document.getElementById('timer-fill');
+            fill.style.width = "100%";
+            clearInterval(timerInt);
+            timerInt = setInterval(() => {
+                t--; fill.style.width = (t * 10) + "%";
+                if (t <= 0) {
+                    clearInterval(timerInt);
+                    if (isHost && !gameData.stageWinner) checkTimeout();
+                }
+            }, 1000);
+        }
+
+        async function handleAnswer(selected, btnEl) {
+            if (hasAnswered || gameData.stageWinner) return;
+            const stage = stages[gameData.stage];
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+            hasAnswered = true;
+
+            if (selected === stage.answer) {
+                btnEl.classList.add('bg-green-500', 'text-white', 'border-green-600');
+                const newPlayers = gameData.players.map(p => {
+                    if (p.id === user.uid) return { ...p, score: p.score + 10 };
+                    return { ...p, score: p.score - 5 };
+                });
+                await updateDoc(roomRef, { stageWinner: user.uid, players: newPlayers });
+                setTimeout(nextStage, 1500);
+            } else {
+                btnEl.classList.add('bg-red-500', 'text-white', 'border-red-600', 'animate-shake');
+                const newPlayers = gameData.players.map(p => {
+                    if (p.id === user.uid) return { ...p, score: p.score - 10 };
+                    return p;
+                });
+                await updateDoc(roomRef, { players: newPlayers });
+            }
+        }
+
+        async function checkTimeout() {
+            if (!isHost) return;
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+            const newPlayers = gameData.players.map(p => ({ ...p, score: p.score - 5 }));
+            await updateDoc(roomRef, { players: newPlayers, stageWinner: 'timeout' });
+            setTimeout(nextStage, 1500);
+        }
+
+        async function nextStage() {
+            if (!isHost) return;
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+            if (gameData.stage + 1 < stages.length) {
+                await updateDoc(roomRef, { stage: gameData.stage + 1, stageWinner: null });
+            } else {
+                await updateDoc(roomRef, { status: 'finished' });
+            }
+        }
+
+        function updateBattleStatus() {
+            const container = document.getElementById('battle-status');
+            container.innerHTML = "";
+            gameData.players.forEach(p => {
+                const card = document.createElement('div');
+                card.className = `player-card flex flex-col items-center p-2 border-2 rounded-xl bg-gray-50 ${p.id === gameData.stageWinner ? 'player-answered' : ''}`;
+                card.innerHTML = `
+                    <div class="text-xl mb-1">${p.id === user.uid ? '👤' : '👾'}</div>
+                    <div class="text-[10px] font-bold truncate w-full text-center">${p.name}</div>
+                    <div class="text-xs font-black ${p.score >= 0 ? 'text-blue-500' : 'text-red-500'}">${p.score}</div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function showFinalResult() {
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.remove('hidden');
+            const sorted = [...gameData.players].sort((a, b) => b.score - a.score);
+            document.getElementById('ranking-list').innerHTML = sorted.map((p, i) => `
+                <div class="flex items-center justify-between bg-gray-50 p-4 rounded-2xl ${p.id === user.uid ? 'border-2 border-blue-400' : ''}">
+                    <div class="flex items-center gap-3">
+                        <span class="font-black text-blue-300">#${i+1}</span>
+                        <span class="font-bold text-gray-700">${p.name}</span>
+                    </div>
+                    <span class="font-black ${p.score >= 0 ? 'text-blue-600' : 'text-red-500'}">${p.score}</span>
+                </div>
+            `).join('');
+        }
+
+        function showMsg(text) {
+            const overlay = document.getElementById('msg-overlay');
+            document.getElementById('overlay-text').innerText = text;
+            overlay.classList.remove('hidden');
+            setTimeout(() => overlay.classList.add('hidden'), 2000);
+        }
+    </script>
+</body>
+</html>
